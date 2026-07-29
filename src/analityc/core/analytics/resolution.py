@@ -81,13 +81,15 @@ class ResolutionProfile:
     def yolo_imgsz_for(cls, frame_w: Optional[int],
                        frame_h: Optional[int]) -> int:
         """imgsz recomendado para el detector YOLO segun la resolucion
-        (altura, igual que tier_for_height) de entrada. Entradas de baja
-        resolucion se procesan a un imgsz MAYOR que su tamano nativo:
-        eso up-samplea el frame antes de la red, recuperando el tamano
-        relativo (en pixeles de la grilla de deteccion) que una persona
-        lejana necesita para ser detectada. Es el cambio de mayor
-        impacto en recall para personas pequenas o lejanas en camaras
-        de baja resolucion.
+        (altura, igual que tier_for_height) de entrada. SOLO el tier
+        'low' (<=480p) sube el imgsz por encima del default 640: eso
+        up-samplea el frame antes de la red, recuperando el tamano
+        relativo que una persona lejana necesita para ser detectada.
+        'medium' (481-720p) y 'high' (>720p) se quedan en 640 -- ya
+        traen suficiente resolucion nativa por persona, y subir el
+        imgsz ahi solo añade FLOPs sin mejora de recall medible (se
+        midio una caida de FPS real al subir 'medium' a 896 sin
+        beneficio de cobertura correspondiente).
 
         Nota: se usa la ALTURA (no el lado mas largo) para ser
         consistente con tier_for_height/scale_factor -- "480p"/"720p"
@@ -96,6 +98,4 @@ class ResolutionProfile:
         tier = cls.tier_for_height(frame_h)
         if tier == "low":
             return 960
-        if tier == "medium":
-            return 896
         return 640

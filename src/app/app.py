@@ -44,6 +44,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 import cv2
@@ -51,6 +52,8 @@ import msgpack
 import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocketState
 
 from ..analityc.core.person_amazona_inference import PersonAmazonas
@@ -112,6 +115,16 @@ app.add_middleware(
 )
 
 app.include_router(reports_router)
+
+# -----------------------------------------------------------------------------
+# Dashboard SPA (dashboard/dist, generado con `npm run build` en dashboard/)
+# -----------------------------------------------------------------------------
+DASHBOARD_DIST = Path(__file__).resolve().parents[2] / "dashboard" / "dist"
+if (DASHBOARD_DIST / "assets").exists():
+    app.mount(
+        "/assets", StaticFiles(directory=str(DASHBOARD_DIST / "assets")),
+        name="dashboard-assets",
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -515,7 +528,25 @@ async def _send_error(websocket: WebSocket, is_binary: bool, message: str) -> No
 # -----------------------------------------------------------------------------
 
 @app.get("/")
-def init_server():
+def serve_dashboard():
+    """Sirve el dashboard SPA (dashboard/dist/index.html) si esta
+    compilado (`npm run build` en dashboard/). Si no, cae al JSON de
+    estado (comportamiento previo a la Fase 5) para no romper un
+    despliegue sin el build de frontend."""
+    index_path = DASHBOARD_DIST / "index.html"
+    if index_path.exists():
+        return FileResponse(index_path)
+    return {
+        "status": "active",
+        "service": "SERVER-IA Amazonas",
+        "connections": len(active_connections),
+        "supported_inference": SUPPORTED_INFERENCE,
+        "dashboard": "no compilado -- corre 'npm run build' en dashboard/",
+    }
+
+
+@app.get("/api/v1/status")
+def server_status():
     return {
         "status": "active",
         "service": "SERVER-IA Amazonas",

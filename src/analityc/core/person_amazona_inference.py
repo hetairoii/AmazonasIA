@@ -20,6 +20,7 @@ from .analytics.config import AnalyticsConfig
 from .analytics.demographics import DemographicsClassifier
 from .analytics.face_reidentifier import FaceReidentifier
 from .analytics.resolution import ResolutionProfile
+from .runtime_profile import HardwareProfile
 from .analytics.people_counter import PeopleCounter
 from .analytics.attendance_tracker import AttendanceTracker
 from .analytics.seller_efficiency import SellerEfficiency
@@ -229,8 +230,12 @@ class PersonAmazonas:
             # Intervalo: clasificar cada frame mientras el track aun no
             # haya convergido. Con el nuevo voting robusto se necesitan
             # 6 muestras de calidad para commit, asi que queremos llenarlas
-            # lo mas rapido posible y ademas descartar las ruidosas.
-            self._classify_every_n = 1
+            # lo mas rapido posible y ademas descartar las ruidosas. En
+            # CPU sin GPU se relaja a cada 2 frames (HardwareProfile):
+            # el track vive muchos frames, asi que igual se acumulan
+            # suficientes muestras, solo se reparte el costo de
+            # inferencia entre menos llamadas por segundo.
+            self._classify_every_n = HardwareProfile.classify_every_n_frames()
             # Umbral de altura relativa para niño (fallback sin modelo de edad)
             self.child_height_ratio = 0.30
 
@@ -389,14 +394,25 @@ class PersonAmazonas:
                 type(self)._ALLOWED_CLASS_IDS = []
 
             # ── Modelo 2: YOLO estándar (personas COCO clase 0) ──
+            # HardwareProfile ajusta TTA/ensemble segun CPU vs GPU, y
+            # prefiere un export OpenVINO ya generado (mas rapido en
+            # CPU) si existe junto al .pt.
+            HardwareProfile.apply_analytics_overrides()
+            resolved_person_path = HardwareProfile.resolve_person_model_path(
+                self.person_model_path
+            )
             print(f"🚀 Inicializando modelo personas: "
-                  f"{self.person_model_path}")
-            self.person_model = YOLO(self.person_model_path).to(
-                self.device)
+                  f"{resolved_person_path}")
+            self.person_model = YOLO(resolved_person_path)
+            if resolved_person_path == self.person_model_path:
+                # Solo aplica .to(device) al backend PyTorch original;
+                # un export OpenVINO/ONNX no es un nn.Module y no lo
+                # necesita (ya corre optimizado para su propio backend).
+                self.person_model = self.person_model.to(self.device)
             # Usamos class_id -1 internamente para personas
             self.staff_names[-1] = 'Persona'
 
-            print(f"✅ Detectando personas con: {self.person_model_path}")
+            print(f"✅ Detectando personas con: {resolved_person_path}")
 
             # Calentamiento del modelo de personas (siempre)
             dummy_input = np.zeros((320, 320, 3), dtype=np.uint8)
@@ -515,15 +531,39 @@ class PersonAmazonas:
         self._face_embedding_session = None
 
         try:
-            if os.path.exists(_GENDER_MODEL) and os.path.exists(_GENDER_PROTO):
+            # En CPU sin GPU, el par Caffe age/gender (88MB, el mas
+            # debil y pesado de los tres clasificadores) se descarta si
+            # InsightFace esta disponible como primario -- ahorra RAM y
+            # tiempo de inferencia sin perder precision (InsightFace es
+            # el modelo dominante del ensemble de todas formas). Si
+            # InsightFace NO esta disponible, Caffe se carga igual como
+            # unico fallback posible.
+            skip_caffe = (
+                not HardwareProfile.use_caffe_ensemble()
+                and os.path.exists(_INSIGHTFACE_GENDERAGE)
+            )
+
+            if (not skip_caffe and os.path.exists(_GENDER_MODEL)
+                    and os.path.exists(_GENDER_PROTO)):
                 self._gender_net = cv2.dnn.readNet(_GENDER_MODEL, _GENDER_PROTO)
                 logger.info("Gender classifier loaded")
+            elif skip_caffe:
+                logger.info(
+                    "Gender Caffe omitido (CPU profile, InsightFace "
+                    "disponible como primario)"
+                )
             else:
                 logger.warning(f"Gender model not found in {_MODELS_DIR}")
 
-            if os.path.exists(_AGE_MODEL) and os.path.exists(_AGE_PROTO):
+            if (not skip_caffe and os.path.exists(_AGE_MODEL)
+                    and os.path.exists(_AGE_PROTO)):
                 self._age_net = cv2.dnn.readNet(_AGE_MODEL, _AGE_PROTO)
                 logger.info("Age classifier loaded")
+            elif skip_caffe:
+                logger.info(
+                    "Age Caffe omitido (CPU profile, InsightFace "
+                    "disponible como primario)"
+                )
             else:
                 logger.warning(f"Age model not found in {_MODELS_DIR}")
 
@@ -558,11 +598,10 @@ class PersonAmazonas:
             if os.path.exists(_INSIGHTFACE_GENDERAGE):
                 try:
                     import onnxruntime as ort
-                    providers = ['CPUExecutionProvider']
-                    if torch.cuda.is_available():
-                        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
                     self._insightface_session = ort.InferenceSession(
-                        _INSIGHTFACE_GENDERAGE, providers=providers
+                        _INSIGHTFACE_GENDERAGE,
+                        sess_options=HardwareProfile.onnx_session_options(),
+                        providers=HardwareProfile.onnx_providers(),
                     )
                     logger.info("InsightFace genderage ONNX loaded")
                 except Exception as e:
@@ -577,12 +616,10 @@ class PersonAmazonas:
                     os.path.exists(_FACE_EMBEDDING_MODEL)):
                 try:
                     import onnxruntime as ort
-                    providers = ['CPUExecutionProvider']
-                    if torch.cuda.is_available():
-                        providers = ['CUDAExecutionProvider',
-                                     'CPUExecutionProvider']
                     self._face_embedding_session = ort.InferenceSession(
-                        _FACE_EMBEDDING_MODEL, providers=providers
+                        _FACE_EMBEDDING_MODEL,
+                        sess_options=HardwareProfile.onnx_session_options(),
+                        providers=HardwareProfile.onnx_providers(),
                     )
                     logger.info(
                         "ArcFace w600k_r50 loaded -> "
@@ -605,12 +642,10 @@ class PersonAmazonas:
             if os.path.exists(_MIVOLO_MODEL):
                 try:
                     import onnxruntime as ort
-                    providers = ['CPUExecutionProvider']
-                    if torch.cuda.is_available():
-                        providers = ['CUDAExecutionProvider',
-                                     'CPUExecutionProvider']
                     self._mivolo_session = ort.InferenceSession(
-                        _MIVOLO_MODEL, providers=providers
+                        _MIVOLO_MODEL,
+                        sess_options=HardwareProfile.onnx_session_options(),
+                        providers=HardwareProfile.onnx_providers(),
                     )
                     logger.info("MiVOLO ONNX loaded -> ensemble activado")
                 except Exception as e:
