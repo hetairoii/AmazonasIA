@@ -56,6 +56,8 @@ from starlette.websockets import WebSocketState
 from ..analityc.core.person_amazona_inference import PersonAmazonas
 from ..analityc.core.hardware_available import device_hardware
 from ..analityc.config.config import get_config
+from .api.reports import router as reports_router
+from .live_state import live_state
 
 
 logging.basicConfig(level=logging.INFO)
@@ -108,6 +110,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(reports_router)
 
 
 # -----------------------------------------------------------------------------
@@ -452,6 +456,12 @@ async def websocket_endpoint(websocket: WebSocket, type_inference: str):
             except Exception as exc:
                 logger.error("Error encolando frame: %s", exc)
                 result = {"status": "error", "message": str(exc)}
+
+            if result.get("status") == "success" and "metadata" in result:
+                try:
+                    live_state.update_camera(camera_id, result["metadata"])
+                except Exception:
+                    logger.exception("Error actualizando live_state")
 
             if websocket.client_state != WebSocketState.CONNECTED:
                 break
