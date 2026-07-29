@@ -47,6 +47,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from collections import defaultdict, deque
 
 from .config import AnalyticsConfig
+from .resolution import ResolutionProfile
+from .enhance import preprocess_frame
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +217,7 @@ class _TrackAccumulator:
     __slots__ = ("gender", "age", "samples", "committed", "result",
                  "give_up", "gender_hist", "age_hist", "weight_hist",
                  "age_value_hist", "last_gender_probs",
-                 "face_width_hist", "max_face_width")
+                 "face_width_hist", "max_face_width", "native_width_hist")
 
     def __init__(self):
         self.gender = np.zeros(2, dtype=np.float64)
@@ -231,14 +233,24 @@ class _TrackAccumulator:
         # Edad escalar (anos) por sample, para detectar dispersion alta
         self.age_value_hist: deque = deque(maxlen=max_hist)
         self.last_gender_probs: Optional[np.ndarray] = None
-        # Historial de ancho de cara observado por sample (px). Usado
-        # para threshold adaptativo: caras mas grandes exigen mas certeza.
+        # Historial de ancho de cara observado por sample (px), YA
+        # NORMALIZADO a su equivalente en 1080p (ver
+        # ResolutionProfile.normalize_face_width). Usado para threshold
+        # adaptativo: caras mas grandes exigen mas certeza. Se normaliza
+        # para que los mismos brackets apliquen sin importar la
+        # resolucion real de la camara.
         self.face_width_hist: deque = deque(maxlen=max_hist)
         self.max_face_width: float = 0.0
+        # Ancho de cara NATIVO (sin normalizar), para reportar
+        # median_face_w tal cual es en el frame real -- el dashboard y
+        # el benchmark de resolucion necesitan el valor real, no el
+        # normalizado.
+        self.native_width_hist: deque = deque(maxlen=max_hist)
 
     def add(self, gender_probs: np.ndarray, age_probs: np.ndarray,
             age_value: float, face_width: float = 0.0,
-            weight: float = 1.0, decay: float = 1.0):
+            weight: float = 1.0, decay: float = 1.0,
+            native_face_width: Optional[float] = None):
         if decay < 1.0:
             self.gender *= decay
             self.age *= decay
@@ -253,6 +265,10 @@ class _TrackAccumulator:
         self.face_width_hist.append(float(face_width))
         if face_width > self.max_face_width:
             self.max_face_width = float(face_width)
+        self.native_width_hist.append(
+            float(native_face_width if native_face_width is not None
+                  else face_width)
+        )
 
     def _robust_gender(self) -> np.ndarray:
         """Trimmed mean ponderado del genero descartando 20% outliers."""
@@ -299,8 +315,12 @@ class _TrackAccumulator:
         inmediata desde el primer frame en condiciones ideales."""
         # Usar la sample mas reciente (la primera si solo hay 1)
         last_g = self.gender_hist[-1]
-        last_w = self.face_width_hist[-1]
-        # Necesitamos cara de buen tamano
+        # Gate de tamano en ancho NATIVO (no normalizado): fast-commit
+        # se salta el voting multi-sample, asi que exige una cara
+        # genuinamente grande/cercana en el frame real -- no una cara
+        # chica "inflada" por la normalizacion de resolucion, que
+        # arriesgaria precision en un commit de una sola muestra.
+        last_w = self.native_width_hist[-1]
         if last_w < AnalyticsConfig.DEMO_FAST_COMMIT_MIN_FACE_W:
             return None
         top1 = float(last_g.max())
@@ -351,28 +371,34 @@ class _TrackAccumulator:
         )
         return self.result
 
-    def _adaptive_thresholds(self, base_conf: float, base_margin: float
-                             ) -> Tuple[float, float, str]:
-        """Devuelve (min_conf, min_margin, bracket_label) según el ancho
-        de cara MEDIANO observado en las samples acumuladas.
+    def _adaptive_thresholds(self, base_conf: float, base_margin: float,
+                             base_samples: int
+                             ) -> Tuple[float, float, str, int]:
+        """Devuelve (min_conf, min_margin, bracket_label, min_samples)
+        según el ancho de cara MEDIANO (normalizado a 1080p-equivalente)
+        observado en las samples acumuladas.
 
         Usa la mediana (no max) para que un frame con cara grande no
         eleve el threshold cuando casi todas las samples fueron de cara
-        chica.
+        chica. Caras mas chicas ademas exigen MAS muestras acumuladas
+        (min_samples del bracket) para compensar con voting temporal en
+        vez de bajar la confianza exigida.
         """
         if not AnalyticsConfig.DEMO_ADAPTIVE_THRESHOLD:
-            return base_conf, base_margin, "fixed"
+            return base_conf, base_margin, "fixed", base_samples
         if not self.face_width_hist:
-            return base_conf, base_margin, "no-face-data"
+            return base_conf, base_margin, "no-face-data", base_samples
         widths = np.array(list(self.face_width_hist), dtype=np.float64)
         med_w = float(np.median(widths))
         brackets = AnalyticsConfig.DEMO_ADAPTIVE_BRACKETS
         # Brackets ya estan de mayor a menor face_w_min
-        for face_w_min, mc, mm in brackets:
+        for face_w_min, mc, mm, ms in brackets:
             if med_w >= face_w_min:
-                return mc, mm, f"face>={face_w_min}px"
+                return mc, mm, f"face>={face_w_min}px", max(base_samples, ms)
         # Si la cara es mas chica que el bracket minimo -> rechazar
-        return 99.0, 99.0, "face-too-small"
+        # (min_samples imposiblemente alto fuerza give-up en vez de
+        # esperar para siempre).
+        return 99.0, 99.0, "face-too-small", 10_000
 
     def try_commit(self, min_samples: int, min_conf: float,
                    min_margin: float) -> Optional[Dict[str, str]]:
@@ -387,7 +413,15 @@ class _TrackAccumulator:
             if fast_result is not None:
                 return fast_result
 
-        if self.samples < min_samples:
+        # Threshold adaptativo según tamaño de cara observado. Se
+        # calcula ANTES del gate de min_samples porque caras chicas
+        # (normalizadas) exigen mas muestras que el minimo global -- la
+        # precision se compensa con mas voting, no relajando confianza.
+        eff_conf, eff_margin, bracket, eff_min_samples = (
+            self._adaptive_thresholds(min_conf, min_margin, min_samples)
+        )
+
+        if self.samples < eff_min_samples:
             return None
 
         g = self._robust_gender()
@@ -395,10 +429,6 @@ class _TrackAccumulator:
         if g_sum <= 0:
             return None
         g = g / g_sum
-
-        # Threshold adaptativo según tamaño de cara observado
-        eff_conf, eff_margin, bracket = self._adaptive_thresholds(
-            min_conf, min_margin)
 
         g_sorted_idx = np.argsort(g)[::-1]
         top1_p = float(g[g_sorted_idx[0]])
@@ -410,7 +440,7 @@ class _TrackAccumulator:
 
         # Acuerdo entre samples individuales: >= AGREE_RATIO deben
         # predecir el mismo genero.
-        if len(self.gender_hist) >= min_samples:
+        if len(self.gender_hist) >= eff_min_samples:
             top_idx = int(g_sorted_idx[0])
             agree = sum(
                 1 for gs in self.gender_hist
@@ -459,9 +489,12 @@ class _TrackAccumulator:
             "age_std": round(age_std, 1),
             "samples": self.samples,
             "bracket": bracket,
+            # NATIVO (sin normalizar) -- lo que el dashboard/benchmark
+            # necesitan para reportar el tamano real de cara por
+            # resolucion de camara.
             "median_face_w": round(
-                float(np.median(list(self.face_width_hist)))
-                if self.face_width_hist else 0.0, 1),
+                float(np.median(list(self.native_width_hist)))
+                if self.native_width_hist else 0.0, 1),
         }
         return self.result
 
@@ -756,20 +789,38 @@ class DemographicsClassifier:
 
         person_w = x2 - x1
         person_h = y2 - y1
-        if (person_w < AnalyticsConfig.DEMO_MIN_PERSON_BBOX_W or
-                person_h < AnalyticsConfig.DEMO_MIN_PERSON_BBOX_H):
+        # Piso de tamano de persona, escalado segun la resolucion real
+        # del frame (ResolutionProfile.effective_min): en 1080p exige el
+        # tamano calibrado original, pero en una camara de 480p/360p
+        # relaja proporcionalmente para no rechazar SIEMPRE a personas
+        # legitimas solo por venir de una fuente peor.
+        eff_min_person_w = ResolutionProfile.effective_min(
+            AnalyticsConfig.DEMO_MIN_PERSON_BBOX_W, h_frame,
+            AnalyticsConfig.DEMO_MIN_PERSON_BBOX_W_FLOOR,
+        )
+        eff_min_person_h = ResolutionProfile.effective_min(
+            AnalyticsConfig.DEMO_MIN_PERSON_BBOX_H, h_frame,
+            AnalyticsConfig.DEMO_MIN_PERSON_BBOX_H_FLOOR,
+        )
+        if (person_w < eff_min_person_w or person_h < eff_min_person_h):
             if AnalyticsConfig.DEMO_DEBUG_REJECTIONS and acc.samples == 0:
                 if id(acc) not in self._no_face_counter:
                     logger.warning(
-                        "Persona muy lejana: bbox=%dx%d (min=%dx%d).",
+                        "Persona muy lejana: bbox=%dx%d (min=%.0fx%.0f).",
                         person_w, person_h,
-                        AnalyticsConfig.DEMO_MIN_PERSON_BBOX_W,
-                        AnalyticsConfig.DEMO_MIN_PERSON_BBOX_H,
+                        eff_min_person_w, eff_min_person_h,
                     )
             self._no_face_counter[id(acc)] = (
                 self._no_face_counter.get(id(acc), 0) + 1
             )
             return
+
+        # CLAHE + denoise suave SOLO en tier 'low': CCTV de baja
+        # resolucion suele venir con poco contraste/ruido de compresion
+        # que afecta la deteccion de keypoints de YuNet. No-op para
+        # medium/high (ver preprocess_frame en analytics/enhance.py).
+        tier = ResolutionProfile.tier_for_height(h_frame)
+        frame = preprocess_frame(frame, tier)
 
         person_h = max(1, person_h)
         mx = int(person_w * 0.25)
@@ -842,7 +893,7 @@ class DemographicsClassifier:
                     self._pose_reject_counter.get(track_id, 0) + 1)
                 return
 
-        if not self._face_passes_quality(face):
+        if not self._face_passes_quality(face, frame_h=h_frame):
             self._quality_reject_counter[track_id] = (
                 self._quality_reject_counter.get(track_id, 0) + 1)
             return
@@ -883,13 +934,21 @@ class DemographicsClassifier:
         )
         weight = max(0.25, weight)
 
-        # Pasar el ancho NATIVO de la cara (no el del crop alineado a
-        # 112x112). Esto permite que el threshold adaptativo razone con
-        # la informacion REAL disponible.
+        # Ancho NATIVO de la cara (no el del crop alineado a 112x112):
+        # es la informacion REAL disponible en el frame de entrada.
+        native_w_value = float(native_face_w if native_face_w > 0 else fw)
+        # Normalizado a su equivalente en 1080p: los brackets adaptativos
+        # (DEMO_ADAPTIVE_BRACKETS) estan calibrados asumiendo CCTV de
+        # referencia a 1080p, asi que una cara nativa de 20px en una
+        # camara de 360p (equivalente a ~60px en 1080p) debe comparar
+        # como una cara "mediana", no como "minuscula".
+        normalized_w = ResolutionProfile.normalize_face_width(
+            native_w_value, h_frame
+        )
         acc.add(gender_p, age_p, age_value,
-                face_width=float(native_face_w if native_face_w > 0
-                                  else fw),
-                weight=weight, decay=AnalyticsConfig.DEMO_DECAY)
+                face_width=normalized_w,
+                weight=weight, decay=AnalyticsConfig.DEMO_DECAY,
+                native_face_width=native_w_value)
 
         # Face Re-Identification: registrar embedding ahora que tenemos
         # una cara de calidad aceptada. Si la persona ya estaba en la DB,
@@ -1562,7 +1621,8 @@ class DemographicsClassifier:
             logger.debug(f"Error Haar: {e}")
             return None
 
-    def _face_passes_quality(self, face: np.ndarray) -> bool:
+    def _face_passes_quality(self, face: np.ndarray,
+                             frame_h: Optional[int] = None) -> bool:
         if face is None or face.size == 0:
             return False
         h, w = face.shape[:2]
@@ -1587,11 +1647,15 @@ class DemographicsClassifier:
         try:
             gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
             blur_var = cv2.Laplacian(gray, cv2.CV_64F).var()
-            if blur_var < AnalyticsConfig.DEMO_MIN_BLUR_VAR:
+            eff_min_blur = ResolutionProfile.effective_min(
+                AnalyticsConfig.DEMO_MIN_BLUR_VAR, frame_h,
+                AnalyticsConfig.DEMO_MIN_BLUR_VAR_FLOOR,
+            )
+            if blur_var < eff_min_blur:
                 if AnalyticsConfig.DEMO_DEBUG_REJECTIONS:
                     logger.info(
                         "QUALITY REJECT: blur_var=%.1f < %.1f",
-                        blur_var, AnalyticsConfig.DEMO_MIN_BLUR_VAR
+                        blur_var, eff_min_blur
                     )
                 return False
             contrast = gray.std()

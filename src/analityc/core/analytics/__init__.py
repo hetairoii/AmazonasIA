@@ -8,6 +8,7 @@ Submodulos:
     seller_efficiency  - Metricas de eficiencia y premio horario
     stock_monitor      - Monitoreo de productos por ROI
     config             - Parametros configurables
+    resolution         - Normalizacion de umbrales segun resolucion del frame
 """
 
 from .config import AnalyticsConfig
@@ -16,3 +17,4 @@ from .people_counter import PeopleCounter
 from .attendance_tracker import AttendanceTracker
 from .seller_efficiency import SellerEfficiency
 from .stock_monitor import StockMonitor
+from .resolution import ResolutionProfile

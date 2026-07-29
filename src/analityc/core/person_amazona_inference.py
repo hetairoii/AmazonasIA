@@ -19,6 +19,7 @@ from ..config.config import DEFAULT_ROI
 from .analytics.config import AnalyticsConfig
 from .analytics.demographics import DemographicsClassifier
 from .analytics.face_reidentifier import FaceReidentifier
+from .analytics.resolution import ResolutionProfile
 from .analytics.people_counter import PeopleCounter
 from .analytics.attendance_tracker import AttendanceTracker
 from .analytics.seller_efficiency import SellerEfficiency
@@ -1105,17 +1106,7 @@ class PersonAmazonas:
 
     @staticmethod
     def _resolution_tier_for_height(frame_h: int) -> str:
-        """Clasificacion basica de tier por altura de frame. Sustituida por
-        ResolutionProfile (analytics/resolution.py) en el modulo de
-        robustez de baja resolucion; se mantiene aqui como fallback si
-        ese modulo no esta disponible."""
-        if not frame_h:
-            return "unknown"
-        if frame_h <= 480:
-            return "low"
-        if frame_h <= 720:
-            return "medium"
-        return "high"
+        return ResolutionProfile.tier_for_height(frame_h)
 
     def _persist_visit(self, track_id: int, track: Dict[str, Any],
                        total_time: int, source: str) -> None:
@@ -2506,9 +2497,18 @@ class PersonAmazonas:
                     # distancia. El modelo COCO de YOLO es robusto, no genera
                     # falsos positivos a 0.30.
                     _per_conf = max(0.30, float(self.confidence_threshold))
+                    # imgsz sensible a la resolucion de entrada: en
+                    # camaras de baja resolucion se upsamplea antes de
+                    # YOLO (imgsz > tamano nativo) para recuperar el
+                    # tamano relativo que una persona lejana necesita
+                    # para ser detectada. Mayor impacto en recall que
+                    # cualquier ajuste de umbral de confianza.
+                    _per_imgsz = ResolutionProfile.yolo_imgsz_for(
+                        inference_image.shape[1], inference_image.shape[0]
+                    )
                     results_per = self.person_model.track(
                         inference_image,
-                        imgsz=640,
+                        imgsz=_per_imgsz,
                         conf=_per_conf,
                         iou=self.iou_threshold,
                         classes=[0],

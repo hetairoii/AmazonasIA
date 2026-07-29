@@ -96,26 +96,43 @@ class AnalyticsConfig:
     DEMO_FAST_COMMIT_MIN_MARGIN: float = 0.50      # margen claro
     DEMO_FAST_COMMIT_MIN_FACE_W: float = 50.0      # cara nativa >=50px
 
+    # (face_w_min, min_conf, min_margin, min_samples). face_w_min esta en
+    # pixeles EQUIVALENTES A 1080p (ver ResolutionProfile.normalize_face_width
+    # en analytics/resolution.py): el ancho nativo se escala hacia arriba
+    # segun la resolucion del frame antes de compararse aqui, para que una
+    # cara de 20px en una camara de 360p (equivalente a ~60px en 1080p) no
+    # se rechace solo por venir de una fuente de baja resolucion.
+    #
+    # min_samples: caras mas chicas exigen MAS muestras acumuladas antes
+    # de comprometer (compensar con voting temporal en vez de bajar la
+    # confianza exigida). La precision se preserva por consenso estadistico
+    # del track, no por una sola muestra fuerte.
+    #
+    # Con alineamiento ArcFace canonico, la confianza del modelo mejora
+    # significativamente, asi que estos thresholds son alcanzables sin
+    # sacrificar precision.
     DEMO_ADAPTIVE_BRACKETS = [
-        # (face_w_min_NATIVA, min_conf, min_margin)
-        # face_w_min es el ancho REAL de la cara en el frame (sin upscale)
-        # Con alineamiento ArcFace canonico, la confianza del modelo
-        # mejora significativamente, asi que estos thresholds son
-        # alcanzables sin sacrificar precision.
-        (100, 0.75, 0.30),   # cara grande   (>= 100px nativos)
-        ( 60, 0.80, 0.35),   # cara mediana  (60-100px)
-        ( 40, 0.78, 0.40),   # cara chica    (40-60px)
-        ( 25, 0.85, 0.50),   # cara muy chica (25-40px)
-        ( 18, 0.92, 0.65),   # cara minuscula (18-25px) -> exige certeza casi total
-        # <18px: rechazado por face-too-small (sin suficiente info real)
+        (100, 0.75, 0.30,  3),   # cara grande    (>= 100px equiv. 1080p)
+        ( 60, 0.80, 0.35,  3),   # cara mediana   (60-100px)
+        ( 40, 0.78, 0.40,  4),   # cara chica     (40-60px)
+        ( 25, 0.85, 0.50,  6),   # cara muy chica (25-40px)
+        ( 18, 0.92, 0.65, 10),   # cara minuscula (18-25px) -> exige certeza casi total
+        ( 12, 0.94, 0.70, 16),   # cara extrema   (12-18px) -> solo con voting muy robusto
+        # <12px equiv. 1080p: rechazado por face-too-small (sin info real)
     ]
     # Tamano minimo del rostro DETECTADO en pixeles.
     # InsightFace fue entrenado con caras de ~112 px. <40 px = ruido.
     # Bajamos a 40 para CCTV cenital donde caras quedan ~50-90px.
     DEMO_MIN_FACE_SIZE: int = 40               # [PERMISIVO: 14]
-    # Varianza minima del Laplaciano (rechaza caras borrosas).
-    # 25.0 = exige nitidez razonable, descarta motion blur tipico CCTV.
+    # Varianza minima del Laplaciano (rechaza caras borrosas), calibrada
+    # en 1080p. 25.0 = exige nitidez razonable, descarta motion blur
+    # tipico CCTV. Una cara upscaleada mas fuerte (fuente de baja
+    # resolucion) pierde varianza de Laplaciano de forma inherente aunque
+    # el original sea nitido, asi que _face_passes_quality() escala este
+    # piso hacia abajo con ResolutionProfile.effective_min() segun la
+    # resolucion del frame, sin bajar de DEMO_MIN_BLUR_VAR_FLOOR.
     DEMO_MIN_BLUR_VAR: float = 25.0            # [PERMISIVO: 3.0]
+    DEMO_MIN_BLUR_VAR_FLOOR: float = 8.0
     # Relacion alto/ancho valida para un rostro frontal.
     DEMO_FACE_ASPECT_MIN: float = 0.85         # [PERMISIVO: 0.45]
     DEMO_FACE_ASPECT_MAX: float = 1.45         # [PERMISIVO: 2.20]
@@ -161,11 +178,19 @@ class AnalyticsConfig:
     DEMO_MAX_NOSE_OFFSET: float = 0.65         # [PERMISIVO: 1.10]
     # Verbose: imprime motivos de rechazo de cara.
     DEMO_DEBUG_REJECTIONS: bool = True
-    # Tamano minimo del bbox de la PERSONA. Personas mas lejanas que esto
-    # son rechazadas. En CCTV 1080p personas validas miden 250-600px alto.
-    # En frames comprimidos 640x400 quedan en 130-280px.
+    # Tamano minimo del bbox de la PERSONA, calibrado en 1080p. Personas
+    # mas lejanas que esto son rechazadas. En CCTV 1080p personas validas
+    # miden 250-600px alto. Para frames de menor resolucion,
+    # ResolutionProfile.effective_min() escala este piso hacia abajo
+    # proporcionalmente (ver _sample_once en demographics.py) para no
+    # rechazar personas legitimas solo por venir de una camara peor.
     DEMO_MIN_PERSON_BBOX_W: int = 60           # [PERMISIVO: 30]
     DEMO_MIN_PERSON_BBOX_H: int = 140          # [PERMISIVO: 80]
+    # Piso absoluto (en px reales, sin escalar) bajo el cual una persona
+    # es demasiado chica en CUALQUIER resolucion -- ni siquiera vale la
+    # pena intentar deteccion facial.
+    DEMO_MIN_PERSON_BBOX_W_FLOOR: int = 26
+    DEMO_MIN_PERSON_BBOX_H_FLOOR: int = 60
     # Tamano objetivo del lado mas largo del crop al pasar a YuNet.
     DEMO_YUNET_UPSCALE_TARGET: int = 800       # [PERMISIVO: 640]
 
