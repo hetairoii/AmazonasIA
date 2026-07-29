@@ -652,6 +652,11 @@ class FaceReidentifier:
             rec['age_value'] = float(age_value)
             rec['demo_confidence'] = new_conf
 
+    def get_person_uid(self, track_id: int) -> Optional[str]:
+        """Devuelve el UUID de persona (Re-ID) asociado a este track_id,
+        o None si el track no tiene un match/registro biometrico."""
+        return self._track_to_person.get(track_id)
+
     def get_demographics_for_person(self, track_id: int
                                     ) -> Optional[Dict[str, Any]]:
         """Devuelve los demograficos almacenados para el track_id."""

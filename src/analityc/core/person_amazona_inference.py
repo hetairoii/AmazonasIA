@@ -29,6 +29,7 @@ from .utils.overlay import (
     draw_products_total,
 )
 from .utils.logger import AnalyticsLogger
+from ..storage.writer import visit_store
 
 logger = logging.getLogger(__name__)
 
@@ -1102,6 +1103,88 @@ class PersonAmazonas:
                 print(f"🗑️ {staff_name} eliminado - {self.max_frames_without_detection} frames sin detección")
             self._remove_track(track_id)
 
+    @staticmethod
+    def _resolution_tier_for_height(frame_h: int) -> str:
+        """Clasificacion basica de tier por altura de frame. Sustituida por
+        ResolutionProfile (analytics/resolution.py) en el modulo de
+        robustez de baja resolucion; se mantiene aqui como fallback si
+        ese modulo no esta disponible."""
+        if not frame_h:
+            return "unknown"
+        if frame_h <= 480:
+            return "low"
+        if frame_h <= 720:
+            return "medium"
+        return "high"
+
+    def _persist_visit(self, track_id: int, track: Dict[str, Any],
+                       total_time: int, source: str) -> None:
+        """Encola una visita completa en SQLite (storage.writer.visit_store).
+
+        No bloquea: la insercion real ocurre en el hilo escritor. A
+        diferencia de AnalyticsLogger.log_visit_csv(), aqui SI se
+        persisten las visitas 'Desconocido' (classified=0), porque el
+        dashboard necesita medir cobertura de clasificacion, no solo
+        mostrar las visitas ya clasificadas.
+        """
+        try:
+            gender = "Desconocido"
+            age_range = "Desconocido"
+            gender_confidence = None
+            age_years = None
+            samples = None
+            native_face_w = None
+
+            if hasattr(self, '_demographics') and self._demographics is not None:
+                demo = self._demographics.get_cached(track_id)
+                if demo:
+                    gender = demo.get('gender', 'Desconocido')
+                    age_range = demo.get('age_range', 'Desconocido')
+                    gender_confidence = demo.get('confidence')
+                    age_years = demo.get('age_value')
+                    samples = demo.get('samples')
+                    native_face_w = demo.get('median_face_w') or None
+
+            person_uid = None
+            if hasattr(self, '_reidentifier') and self._reidentifier is not None:
+                try:
+                    person_uid = self._reidentifier.get_person_uid(track_id)
+                except Exception:
+                    person_uid = None
+
+            entry_time = track.get('entry_time')
+            ended_at = datetime.datetime.now(datetime.timezone.utc)
+            if entry_time:
+                started_at = datetime.datetime.fromtimestamp(
+                    entry_time, tz=datetime.timezone.utc
+                )
+            else:
+                started_at = ended_at - datetime.timedelta(seconds=total_time)
+
+            frame_w, frame_h = getattr(self, '_current_frame_wh', (None, None))
+            camera_id = getattr(self, '_current_camera_id', 1)
+
+            visit_store.record_visit(
+                camera_id=camera_id,
+                track_id=track_id,
+                person_uid=person_uid,
+                started_at=started_at,
+                ended_at=ended_at,
+                dwell_seconds=total_time,
+                gender=gender,
+                gender_confidence=gender_confidence,
+                age_range=age_range,
+                age_years=age_years,
+                samples=samples,
+                native_face_w=native_face_w,
+                frame_width=frame_w,
+                frame_height=frame_h,
+                resolution_tier=self._resolution_tier_for_height(frame_h),
+                source=source,
+            )
+        except Exception as _e:
+            logger.error(f"Error persistiendo visita en SQLite: {_e}")
+
     def process_entry_exit_logic(self, frame: np.ndarray):
         roi_polygon_points = self.roi_polygon.reshape((-1, 1, 2))
         counted_in_frame = []
@@ -1183,6 +1266,7 @@ class PersonAmazonas:
                             )
                         except Exception as _e:
                             logger.error(f"Error CSV visita: {_e}")
+                    self._persist_visit(track_id, track, total_time, 'exit_roi')
 
                 if 'entry_time' in track:
                     del track['entry_time']
@@ -1522,6 +1606,9 @@ class PersonAmazonas:
                             self._analytics_logger.log_visit_csv(
                                 gender, age_range, total_time
                             )
+                        self._persist_visit(
+                            track_id, track, total_time, 'track_timeout'
+                        )
                 except Exception as _e:
                     logger.error(f"Error CSV visita en remove: {_e}")
 
@@ -2122,6 +2209,14 @@ class PersonAmazonas:
         # El de cosmeticos puede estar None si cosmetics_enabled=False.
         if self.person_model is None:
             raise RuntimeError("Modelo de personas no inicializado")
+
+        # Contexto de persistencia (usado en process_entry_exit_logic y
+        # _remove_track para registrar visitas en SQLite). Atributos planos
+        # que _push_state/_pop_state NO tocan (no estan en su lista de
+        # nombres a intercambiar), asi que persisten aunque haya swap de
+        # estado por camara.
+        self._current_camera_id = camera_id
+        self._current_frame_wh = (int(image.shape[1]), int(image.shape[0]))
 
         if roi is not None and isinstance(roi, list) and len(roi) >= 3:
             self.roi_polygon = np.array(roi, np.int32)

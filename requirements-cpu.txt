@@ -1,0 +1,51 @@
+# ============================================================================
+# SERVER-IA Amazonas - variante CPU-only de requirements.txt
+# ============================================================================
+# Para equipos sin GPU NVIDIA (ej. laptops Intel sin CUDA). Usa OpenVINO
+# para acelerar YOLO en CPU y onnxruntime (no -gpu) para los clasificadores.
+#
+# Instalar con:
+#   pip install -r requirements-cpu.txt
+# ============================================================================
+
+# -- Servidor web / WebSocket -------------------------------------------------
+fastapi==0.121.1
+uvicorn==0.38.0
+starlette==0.49.3
+websockets==15.0.1
+httptools==0.7.1
+h11==0.16.0
+msgpack==1.1.2
+
+# -- HTTP cliente (envio de alertas) ------------------------------------------
+httpx==0.28.1
+httpcore==1.0.9
+requests==2.32.5
+
+# -- Vision / IA --------------------------------------------------------------
+opencv-python==4.12.0.88
+numpy==2.2.6
+pillow==12.0.0
+
+# -- YOLO + tracking (BoTSORT) ------------------------------------------------
+ultralytics==8.3.228
+lap==0.5.12
+
+# -- PyTorch (CPU-only) -------------------------------------------------------
+torch==2.7.1
+torchvision==0.22.1
+
+# -- ONNX runtime CPU + OpenVINO acceleration --------------------------------
+onnxruntime==1.23.2
+onnx==1.19.1
+openvino==2025.2.0
+
+# -- Hardware detection (hardware_available.py) -------------------------------
+psutil==7.1.3
+py-cpuinfo==9.0.0
+
+# -- Utilidades ---------------------------------------------------------------
+python-dotenv==1.2.1
+PyYAML==6.0.3
+scipy==1.15.3
+tzdata==2025.2
