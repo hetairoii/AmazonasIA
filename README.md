@@ -340,9 +340,13 @@ docker compose up --build
 
 Sirve el dashboard + API en `http://localhost:9000/`. Multi-stage:
 compila el dashboard (Node) y corre el servidor en Python 3.12-slim con
-`requirements-cpu.txt`. *No verificado end-to-end en esta entrega* por
-no tener Docker Desktop corriendo en la maquina de desarrollo -- revisar
-antes de depender de el para la demo.
+`requirements-cpu.txt`. **Verificado end-to-end**: build limpio, arranque
+estable (`RestartCount=0`), dashboard y API responden con datos reales
+sembrados dentro del contenedor (`docker exec <container> python
+scripts/seed_demo_data.py --days 30`). Detalle de dos problemas reales
+encontrados y corregidos durante la verificacion (wheel CUDA innecesario
+en Linux, crash-loop de SQLite WAL sobre bind mount) en
+[ENTREGA.md](ENTREGA.md).
 
 ## Tests
 

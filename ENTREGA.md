@@ -138,11 +138,27 @@ para volver a correrlo con material mas largo.
   correr inferencia (incluso con la misma forma de entrada usada al
   exportar). Queda como opt-in (`AMAZONAS_USE_OPENVINO=true`) tras validar
   en la maquina de destino — un crash es peor que un pipeline mas lento.
-- **Docker no verificado end-to-end** en esta entrega: Docker Desktop no
-  estaba corriendo en la maquina de desarrollo. El `Dockerfile`/
-  `docker-compose.yml` (multi-stage: build del dashboard + servidor CPU)
-  estan listos pero conviene correr `docker compose up --build` antes de
-  depender de ellos para la demo.
+- **Docker: verificado end-to-end** (`docker compose up --build`). Se
+  encontraron y corrigieron dos problemas reales durante la verificacion,
+  no cosmeticos:
+  1. `requirements-cpu.txt` fija `torch==2.7.1` sin sufijo. En Windows eso
+     resuelve al build CPU-only por default de PyPI, pero en **Linux**
+     (el contenedor) el default de PyPI para esa misma linea es el build
+     CUDA — arrastraba ~2GB de wheels `nvidia_*` sin usarlos nunca. Fix:
+     `--extra-index-url https://download.pytorch.org/whl/cpu` en el
+     `Dockerfile`.
+  2. El contenedor entraba en **crash-loop intermitente**
+     (`sqlite3.OperationalError: disk I/O error`, 4 reinicios antes de
+     estabilizar) al inicializar la base SQLite en modo WAL sobre el bind
+     mount `./output:/app/output` de Docker Desktop en Windows. Es un
+     problema conocido: WAL necesita mmap de memoria compartida entre el
+     `.db` y sus archivos `-wal`/`-shm`, que no es confiable sobre ese tipo
+     de bind mount cruzado Windows-Linux. Fix: la base SQLite ahora vive en
+     un **volumen nombrado** (`db-data:/app/data`, ver `docker-compose.yml`)
+     que usa el filesystem nativo de la VM Linux de Docker Desktop; el
+     bind mount de `./output` se mantiene solo para fotos/logs, que no usan
+     WAL y no tienen ese problema. Con el fix: `RestartCount=0`, arranca
+     limpio, dashboard y API responden correctamente con datos reales.
 - **Rendimiento en CPU**: ~0.6-0.8 FPS en un i7-1195G7 sin GPU con el
   ensemble completo. Suficiente para una demo/validacion, no para
   produccion con multiples camaras simultaneas sin GPU. `HardwareProfile`
@@ -179,4 +195,12 @@ pytest tests/ -v
 
 # 7. Benchmark de resolucion (opcional, ~10-15 min en CPU)
 python scripts/benchmark_resolution.py
+```
+
+**O con Docker (verificado, un solo comando):**
+```bash
+git lfs pull
+docker compose up --build
+docker exec <nombre-del-contenedor> python scripts/seed_demo_data.py --days 30
+# abrir http://localhost:9000/
 ```

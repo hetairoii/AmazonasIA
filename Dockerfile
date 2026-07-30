@@ -28,8 +28,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# requirements-cpu.txt fija torch==2.7.1 SIN sufijo, que en Windows
+# resuelve al build CPU-only por default de PyPI -- pero en Linux el
+# default de PyPI para esa misma linea es el build CUDA (arrastra
+# ~2GB de wheels nvidia_*). El extra-index-url de pytorch.org fuerza
+# el build CPU tambien en Linux.
 COPY requirements-cpu.txt .
-RUN pip install --no-cache-dir -r requirements-cpu.txt
+RUN pip install --no-cache-dir -r requirements-cpu.txt \
+        --extra-index-url https://download.pytorch.org/whl/cpu
 
 COPY . .
 COPY --from=dashboard-build /dashboard/dist ./dashboard/dist

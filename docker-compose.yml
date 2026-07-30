@@ -7,7 +7,19 @@ services:
       - "9000:9000"
     environment:
       - REPORT_TIMEZONE=America/Caracas
-      - REPORTS_DB_PATH=/app/output/amazonas.db
+      # La base SQLite (modo WAL) vive en un volumen NOMBRADO (db-data),
+      # no en el bind mount de ./output. WAL necesita mmap de memoria
+      # compartida entre el archivo principal y el -wal/-shm; sobre un
+      # bind mount de Docker Desktop en Windows (gRPC-FUSE/virtiofs) eso
+      # falla de forma intermitente con "disk I/O error" y el contenedor
+      # entra en crash-loop (se probo: 4 reinicios antes de estabilizar).
+      # Un volumen nombrado usa el filesystem nativo de la VM Linux de
+      # Docker Desktop, donde WAL funciona de forma confiable.
+      - REPORTS_DB_PATH=/app/data/amazonas.db
     volumes:
       - ./output:/app/output
+      - db-data:/app/data
     restart: unless-stopped
+
+volumes:
+  db-data:
