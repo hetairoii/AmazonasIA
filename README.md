@@ -3,7 +3,7 @@
 Servidor FastAPI + WebSocket de inferencia de visión por computadora para
 **detección de personas con analítica retail** (demografía género/edad,
 face re-identification, conteo único, atención vendedor-cliente,
-monitoreo de stock).
+monitoreo de stock). 
 
 Es el backend de inferencia del cliente
 [Amazonas View / windows_managers_view](../windows_managers_view) — el cliente
