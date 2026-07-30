@@ -22,13 +22,6 @@ function useTheme() {
   const [theme, setTheme] = useState<Theme>(
     (localStorage.getItem('theme') as Theme) ?? null,
   )
-  // Cuando theme es null ("Auto"), el CSS resuelve claro/oscuro via
-  // prefers-color-scheme -- pero elementos no-CSS (como el logo, que
-  // necesita una imagen distinta por modo) necesitan saber el resultado
-  // resuelto, no solo la seleccion explicita del usuario.
-  const [systemPrefersDark, setSystemPrefersDark] = useState(
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
-  )
 
   useEffect(() => {
     if (theme) {
@@ -40,16 +33,7 @@ function useTheme() {
     }
   }, [theme])
 
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  const effectiveTheme: 'light' | 'dark' = theme ?? (systemPrefersDark ? 'dark' : 'light')
-
-  return { theme, setTheme, effectiveTheme }
+  return { theme, setTheme }
 }
 
 function initialFilters(): Filters {
@@ -65,7 +49,7 @@ function initialFilters(): Filters {
 }
 
 function App() {
-  const { theme, setTheme, effectiveTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
   const [filters, setFilters] = useState<Filters>(initialFilters)
 
   const isMultiDay = filters.date_from !== filters.date_to
@@ -82,11 +66,18 @@ function App() {
     <div className="mx-auto flex min-h-screen max-w-[1400px] flex-col gap-5 p-4 sm:p-6">
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <img
-            src={effectiveTheme === 'dark' ? '/brand/logo_inv.png' : '/brand/logo.png'}
-            alt="Amazonas 365"
-            className="h-9 w-auto"
-          />
+          {/* Wordmark tipografico en vez del PNG oficial: el logo trae un
+           * disco blanco horneado en el icono del globo (pensado para
+           * fondo claro) que no se ve limpio sobre navy oscuro, con o sin
+           * tarjeta envolvente. Texto real con los colores de marca
+           * renderiza correcto en cualquier tema sin ese riesgo. */}
+          <div
+            className="brand-label text-xl leading-none"
+            style={{ letterSpacing: '0.02em' }}
+          >
+            <span style={{ color: 'var(--brand-wordmark)' }}>AMAZONAS</span>{' '}
+            <span style={{ color: 'var(--brand-wordmark-accent)' }}>365</span>
+          </div>
           <div className="hidden sm:block">
             <h1 className="text-base font-extrabold text-[var(--text-primary)]">
               Analítica de visitas

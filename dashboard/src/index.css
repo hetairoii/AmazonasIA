@@ -25,10 +25,20 @@
   --border: rgba(4, 9, 26, 0.10);
 
   /* -- Marca -- */
-  --brand-primary: #0a1f6e;       /* navy: botones, header, logo, nav activo */
+  --brand-primary: #0a1f6e;       /* navy: fondo de botones/chips (con texto blanco encima) */
   --brand-primary-text: #ffffff;
   --brand-accent: #9ccc65;        /* verde lima: badges positivos, hover */
   --brand-accent-text: #1a4a2e;   /* texto sobre fondo verde lima */
+
+  /* Texto de marca DIRECTO sobre la pagina (wordmark del header) --
+     distinto de --brand-primary/--brand-accent-text: esos estan
+     calibrados para texto BLANCO encima de ellos (botones/badges), no
+     para leerse ellos mismos como texto sobre --page. En modo oscuro
+     el navy de marca (#0A1F6E) es casi invisible sobre el navy casi
+     negro de pagina (contraste 3.1:1, insuficiente para texto) -- estos
+     tokens usan variantes mas claras/vivas, verificadas >=4.5:1. */
+  --brand-wordmark: #0a1f6e;
+  --brand-wordmark-accent: #1a4a2e;
 
   /* -- Series de datos (validadas CVD/contraste -- ver nota abajo) -- */
   /* Nota de diseno: el navy/verde lima de marca (#0A1F6E / #9CCC65) se
@@ -76,6 +86,8 @@
     --brand-primary-text: #ffffff;
     --brand-accent: #9ccc65;
     --brand-accent-text: #0d2418;
+    --brand-wordmark: #3987e5;        /* 5.45:1 sobre --page oscuro */
+    --brand-wordmark-accent: #9ccc65; /* 10.61:1 sobre --page oscuro */
 
     --series-1: #3987e5;
     --series-2: #d95926;
