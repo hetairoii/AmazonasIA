@@ -1,0 +1,8 @@
+# ============================================================================
+# SERVER-IA Amazonas - dependencias de desarrollo/tests
+# ============================================================================
+# Instalar ADEMAS de requirements.txt o requirements-cpu.txt:
+#   pip install -r requirements-dev.txt
+# ============================================================================
+
+pytest==8.3.4
