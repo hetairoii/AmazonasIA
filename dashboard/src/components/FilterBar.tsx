@@ -17,10 +17,10 @@ function Chip({
       type="button"
       onClick={onClick}
       className={
-        'rounded-full border px-3 py-1.5 text-sm transition-colors ' +
+        'brand-label rounded-md border px-3 py-1.5 text-xs transition-colors ' +
         (active
-          ? 'border-[var(--series-1)] bg-[var(--series-1)] text-white'
-          : 'border-[var(--border)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--series-1)]')
+          ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--brand-primary-text)]'
+          : 'border-[var(--border)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]')
       }
     >
       {children}
@@ -62,7 +62,7 @@ export function FilterBar({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+    <div className="flex flex-col gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
       <div className="flex flex-wrap items-center gap-2">
         {PRESETS.map((p) => (
           <Chip key={p.key} active={preset === p.key} onClick={() => applyPreset(p.key)}>
@@ -109,7 +109,7 @@ export function FilterBar({
 
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-1.5">
-          <span className="mr-1 text-xs text-[var(--text-muted)]">Género:</span>
+          <span className="brand-label mr-1 text-[10px] text-[var(--text-muted)]">Género:</span>
           {GENDERS.map((g) => (
             <Chip key={g} active={filters.gender.includes(g)} onClick={() => toggleGender(g)}>
               {g}
@@ -118,7 +118,7 @@ export function FilterBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-[var(--text-muted)]">Edad:</span>
+          <span className="brand-label mr-1 text-[10px] text-[var(--text-muted)]">Edad:</span>
           {AGE_RANGES.map((a) => (
             <Chip key={a} active={filters.age_range.includes(a)} onClick={() => toggleAge(a)}>
               {a}

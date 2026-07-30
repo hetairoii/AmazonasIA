@@ -120,11 +120,6 @@ app.include_router(reports_router)
 # Dashboard SPA (dashboard/dist, generado con `npm run build` en dashboard/)
 # -----------------------------------------------------------------------------
 DASHBOARD_DIST = Path(__file__).resolve().parents[2] / "dashboard" / "dist"
-if (DASHBOARD_DIST / "assets").exists():
-    app.mount(
-        "/assets", StaticFiles(directory=str(DASHBOARD_DIST / "assets")),
-        name="dashboard-assets",
-    )
 
 
 # -----------------------------------------------------------------------------
@@ -573,3 +568,20 @@ def health_check():
         "executor_max_workers": EXECUTOR_WORKERS,
         "clients": clients,
     }
+
+
+# -----------------------------------------------------------------------------
+# Estaticos del dashboard (catch-all, DEBE ir al final)
+# -----------------------------------------------------------------------------
+# `npm run build` en dashboard/ copia dashboard/public/* (brand/, fonts/,
+# favicon.svg, icons.svg) a la RAIZ de dist/, como hermanos de assets/ --
+# no solo dentro de assets/. Montado al final del archivo, despues de
+# TODAS las rutas explicitas (/, /health, /api/v1/*, /ws/{type}), para
+# que Starlette intente esas rutas primero y solo caiga a este mount
+# para paths realmente no reconocidos (/brand/logo.png, /fonts/*.woff2,
+# /assets/*.js, favicon.svg, etc.).
+if DASHBOARD_DIST.exists():
+    app.mount(
+        "/", StaticFiles(directory=str(DASHBOARD_DIST)),
+        name="dashboard-static",
+    )

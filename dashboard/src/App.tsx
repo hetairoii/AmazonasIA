@@ -22,6 +22,13 @@ function useTheme() {
   const [theme, setTheme] = useState<Theme>(
     (localStorage.getItem('theme') as Theme) ?? null,
   )
+  // Cuando theme es null ("Auto"), el CSS resuelve claro/oscuro via
+  // prefers-color-scheme -- pero elementos no-CSS (como el logo, que
+  // necesita una imagen distinta por modo) necesitan saber el resultado
+  // resuelto, no solo la seleccion explicita del usuario.
+  const [systemPrefersDark, setSystemPrefersDark] = useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+  )
 
   useEffect(() => {
     if (theme) {
@@ -33,7 +40,16 @@ function useTheme() {
     }
   }, [theme])
 
-  return { theme, setTheme }
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const effectiveTheme: 'light' | 'dark' = theme ?? (systemPrefersDark ? 'dark' : 'light')
+
+  return { theme, setTheme, effectiveTheme }
 }
 
 function initialFilters(): Filters {
@@ -49,7 +65,7 @@ function initialFilters(): Filters {
 }
 
 function App() {
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme, effectiveTheme } = useTheme()
   const [filters, setFilters] = useState<Filters>(initialFilters)
 
   const isMultiDay = filters.date_from !== filters.date_to
@@ -65,18 +81,25 @@ function App() {
   return (
     <div className="mx-auto flex min-h-screen max-w-[1400px] flex-col gap-5 p-4 sm:p-6">
       <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">
-            Amazonas · Analítica de visitas
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Detección de personas por edad y sexo en tiempo real
-          </p>
+        <div className="flex items-center gap-3">
+          <img
+            src={effectiveTheme === 'dark' ? '/brand/logo_inv.png' : '/brand/logo.png'}
+            alt="Amazonas 365"
+            className="h-9 w-auto"
+          />
+          <div className="hidden sm:block">
+            <h1 className="text-base font-extrabold text-[var(--text-primary)]">
+              Analítica de visitas
+            </h1>
+            <p className="text-xs text-[var(--text-muted)]">
+              Detección de personas por edad y sexo en tiempo real
+            </p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? null : 'dark')}
-          className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text-secondary)] hover:border-[var(--series-1)]"
+          className="brand-label rounded-md border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
           title="Cambiar tema"
         >
           {theme === 'dark' ? '🌙 Oscuro' : theme === 'light' ? '☀️ Claro' : '🖥️ Auto'}

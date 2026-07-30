@@ -70,7 +70,7 @@ export function VisitsTable({ filters }: { filters: Filters }) {
       <div className="flex items-center justify-end">
         <a
           href={exportCsvUrl(filters)}
-          className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text-secondary)] hover:border-[var(--series-1)] hover:text-[var(--series-1)]"
+          className="brand-label rounded-md border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
         >
           Exportar CSV
         </a>
@@ -90,13 +90,13 @@ export function VisitsTable({ filters }: { filters: Filters }) {
                     <th
                       key={c.key}
                       onClick={() => sortBy(c.key)}
-                      className="cursor-pointer select-none whitespace-nowrap py-2 pr-4 font-medium hover:text-[var(--text-primary)]"
+                      className="brand-label cursor-pointer select-none whitespace-nowrap py-2 pr-4 text-[10px] font-bold hover:text-[var(--brand-primary)]"
                     >
                       {c.label}
                       {orderBy === c.key && (orderDir === 'asc' ? ' ↑' : ' ↓')}
                     </th>
                   ))}
-                  <th className="py-2 pr-4 font-medium">Origen</th>
+                  <th className="brand-label py-2 pr-4 text-[10px] font-bold">Origen</th>
                 </tr>
               </thead>
               <tbody>
@@ -129,7 +129,7 @@ export function VisitsTable({ filters }: { filters: Filters }) {
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                className="rounded-md border border-[var(--border)] px-3 py-1 disabled:opacity-40"
+                className="brand-label rounded-md border border-[var(--border)] px-3 py-1 text-xs disabled:opacity-40"
               >
                 Anterior
               </button>
@@ -137,7 +137,7 @@ export function VisitsTable({ filters }: { filters: Filters }) {
                 type="button"
                 disabled={offset + PAGE_SIZE >= total}
                 onClick={() => setOffset(offset + PAGE_SIZE)}
-                className="rounded-md border border-[var(--border)] px-3 py-1 disabled:opacity-40"
+                className="brand-label rounded-md border border-[var(--border)] px-3 py-1 text-xs disabled:opacity-40"
               >
                 Siguiente
               </button>

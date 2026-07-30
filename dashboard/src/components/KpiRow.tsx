@@ -17,9 +17,9 @@ function KpiTile({
   sub?: string
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] px-5 py-4">
-      <span className="text-sm text-[var(--text-muted)]">{label}</span>
-      <span className="tabular-nums text-3xl font-semibold text-[var(--text-primary)]">
+    <div className="flex flex-col gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] px-5 py-4">
+      <span className="brand-label text-[11px] text-[var(--text-muted)]">{label}</span>
+      <span className="tabular-nums text-3xl font-extrabold text-[var(--text-primary)]">
         {value}
       </span>
       {sub && <span className="text-xs text-[var(--text-secondary)]">{sub}</span>}
@@ -34,7 +34,7 @@ export function KpiRow({ summary, loading }: { summary?: Summary; loading: boole
         {Array.from({ length: 5 }).map((_, i) => (
           <div
             key={i}
-            className="h-[92px] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-1)]"
+            className="h-[92px] animate-pulse rounded-lg border border-[var(--border)] bg-[var(--surface-1)]"
           />
         ))}
       </div>

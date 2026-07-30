@@ -1,24 +1,51 @@
 @import "tailwindcss";
 
+/* Raleway (variable font, subconjunto latin -- cubre acentos del
+ * español). Self-hosted: sin llamada externa a Google Fonts, coherente
+ * con el propio mensaje de privacidad de Amazonas 365. */
+@font-face {
+  font-family: 'Raleway';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('/fonts/raleway-variable-latin.woff2') format('woff2');
+}
+
 :root {
   color-scheme: light;
-  --surface-1: #fcfcfb;
-  --page: #f9f9f7;
-  --text-primary: #0b0b0b;
-  --text-secondary: #52514e;
-  --text-muted: #898781;
-  --gridline: #e1e0d9;
-  --baseline: #c3c2b7;
-  --border: rgba(11, 11, 11, 0.10);
 
-  --series-1: #2a78d6; /* blue - Hombres */
-  --series-2: #eb6834; /* orange */
+  /* -- Superficies e ink (identidad Amazonas 365: crema calido + navy) -- */
+  --page: #f5f0e8;
+  --surface-1: #ffffff;
+  --text-primary: #04091a;
+  --text-secondary: #4a5568;
+  --text-muted: #8892a4;
+  --gridline: #e4ded0;
+  --baseline: #c9c2b0;
+  --border: rgba(4, 9, 26, 0.10);
+
+  /* -- Marca -- */
+  --brand-primary: #0a1f6e;       /* navy: botones, header, logo, nav activo */
+  --brand-primary-text: #ffffff;
+  --brand-accent: #9ccc65;        /* verde lima: badges positivos, hover */
+  --brand-accent-text: #1a4a2e;   /* texto sobre fondo verde lima */
+
+  /* -- Series de datos (validadas CVD/contraste -- ver nota abajo) -- */
+  /* Nota de diseno: el navy/verde lima de marca (#0A1F6E / #9CCC65) se
+     usan para CHROME de UI (botones, badges), no como marcas de datos:
+     al validarlos con el checker de la skill dataviz fallan banda de
+     luminosidad y/o contraste como fills de grafico. Para las series
+     Hombre/Mujer se usan variantes de la MISMA familia de matiz
+     (azul/verde) que si pasan todos los checks -- mismo lenguaje visual,
+     legibles como datos. */
+  --series-1: #2a78d6; /* azul - Hombres (familia navy de marca) */
+  --series-2: #eb6834; /* naranja */
   --series-3: #1baf7a; /* aqua */
-  --series-4: #eda100; /* yellow */
-  --series-5: #e87ba4; /* magenta - Mujeres */
-  --series-6: #008300; /* green */
-  --series-7: #4a3aa7; /* violet */
-  --series-8: #e34948; /* red */
+  --series-4: #eda100; /* amarillo */
+  --series-5: #1baf7a; /* verde - Mujeres (familia verde de marca) */
+  --series-6: #008300; /* verde */
+  --series-7: #4a3aa7; /* violeta */
+  --series-8: #e34948; /* rojo */
 
   --seq-100: #cde2fb;
   --seq-250: #86b6ef;
@@ -36,20 +63,25 @@
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --surface-1: #1a1a19;
-    --page: #0d0d0d;
-    --text-primary: #ffffff;
-    --text-secondary: #c3c2b7;
-    --text-muted: #898781;
-    --gridline: #2c2c2a;
-    --baseline: #383835;
-    --border: rgba(255, 255, 255, 0.10);
+    --page: #04091a;
+    --surface-1: #0c1638;
+    --text-primary: #f0f4ff;
+    --text-secondary: #b7c0d6;
+    --text-muted: #8892a4;
+    --gridline: #202c52;
+    --baseline: #384270;
+    --border: rgba(240, 244, 255, 0.10);
+
+    --brand-primary: #3355c9;
+    --brand-primary-text: #ffffff;
+    --brand-accent: #9ccc65;
+    --brand-accent-text: #0d2418;
 
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;
     --series-4: #c98500;
-    --series-5: #d55181;
+    --series-5: #199e70;
     --series-6: #008300;
     --series-7: #9085e9;
     --series-8: #e66767;
@@ -64,20 +96,25 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-1: #1a1a19;
-  --page: #0d0d0d;
-  --text-primary: #ffffff;
-  --text-secondary: #c3c2b7;
-  --text-muted: #898781;
-  --gridline: #2c2c2a;
-  --baseline: #383835;
-  --border: rgba(255, 255, 255, 0.10);
+  --page: #04091a;
+  --surface-1: #0c1638;
+  --text-primary: #f0f4ff;
+  --text-secondary: #b7c0d6;
+  --text-muted: #8892a4;
+  --gridline: #202c52;
+  --baseline: #384270;
+  --border: rgba(240, 244, 255, 0.10);
+
+  --brand-primary: #3355c9;
+  --brand-primary-text: #ffffff;
+  --brand-accent: #9ccc65;
+  --brand-accent-text: #0d2418;
 
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
   --series-4: #c98500;
-  --series-5: #d55181;
+  --series-5: #199e70;
   --series-6: #008300;
   --series-7: #9085e9;
   --series-8: #e66767;
@@ -99,16 +136,25 @@ html, body, #root {
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: 'Raleway', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--page);
   color: var(--text-primary);
 }
 
 ::selection {
-  background: var(--series-1);
+  background: var(--brand-primary);
   color: white;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Voz tipografica de marca: mayusculas + tracking amplio, para
+ * navegacion/labels/botones -- igual que amazonas365.com. NO se aplica
+ * a texto de parrafo ni a valores numericos (KPIs, celdas de tabla). */
+.brand-label {
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }

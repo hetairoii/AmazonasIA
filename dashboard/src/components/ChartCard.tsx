@@ -12,12 +12,12 @@ export function ChartCard({
   return (
     <div
       className={
-        'flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4 ' +
+        'flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4 ' +
         className
       }
     >
       <div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
+        <h3 className="text-sm font-extrabold text-[var(--text-primary)]">{title}</h3>
         {subtitle && <p className="text-xs text-[var(--text-muted)]">{subtitle}</p>}
       </div>
       {children}

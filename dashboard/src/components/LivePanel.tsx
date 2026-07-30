@@ -5,15 +5,15 @@ export function LivePanel() {
   const cameras = Object.values(stats)
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
       <div className="flex items-center gap-2">
         <span
           className={
             'h-2 w-2 rounded-full ' + (connected ? 'bg-[var(--good)]' : 'bg-[var(--text-muted)]')
           }
         />
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">En vivo</h3>
-        <span className="text-xs text-[var(--text-muted)]">
+        <h3 className="text-sm font-extrabold text-[var(--text-primary)]">En vivo</h3>
+        <span className="brand-label text-[10px] text-[var(--text-muted)]">
           {connected ? 'conectado' : 'reconectando…'}
         </span>
       </div>
