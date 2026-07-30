@@ -1,0 +1,13 @@
+services:
+  server-ia:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "9000:9000"
+    environment:
+      - REPORT_TIMEZONE=America/Caracas
+      - REPORTS_DB_PATH=/app/output/amazonas.db
+    volumes:
+      - ./output:/app/output
+    restart: unless-stopped

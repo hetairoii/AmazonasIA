@@ -51,25 +51,28 @@ git lfs pull                 # baja los .onnx, .caffemodel, .pb
 
 ### 2. Crear entorno virtual + instalar dependencias
 
-**Windows (PowerShell):**
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install --upgrade pip
-pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu118
-```
-
-**Linux / macOS:**
+**Con GPU NVIDIA (CUDA 11.8):**
 ```bash
-python3 -m venv venv
-source venv/bin/activate
+python -m venv venv
+source venv/bin/activate   # Windows: .\venv\Scripts\Activate.ps1
 pip install --upgrade pip
 pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu118
 ```
 
-> Sin GPU: edita `requirements.txt` cambiando `torch==2.7.1+cu118` por
-> `torch==2.7.1`, `torchvision==0.22.1`, y `onnxruntime-gpu` por
-> `onnxruntime`.
+**Sin GPU (CPU-only, ej. laptops Intel):**
+```bash
+python -m venv venv
+source venv/bin/activate   # Windows: .\venv\Scripts\Activate.ps1
+pip install --upgrade pip
+pip install -r requirements-cpu.txt
+```
+
+`requirements-cpu.txt` instala torch/onnxruntime en su variante CPU y
+OpenVINO. El pipeline detecta automaticamente la ausencia de GPU
+(`hardware_available.py`) y activa el `HardwareProfile` de
+`runtime_profile.py`: descarta el ensemble Caffe (mas debil y pesado)
+cuando InsightFace esta disponible, reduce el TTA y clasifica cada 3
+frames en vez de cada frame. Ver [Rendimiento en CPU](#rendimiento-en-cpu).
 
 ### 3. Descargar pesos restantes
 
@@ -165,29 +168,45 @@ curl http://localhost:9000/health
 ```
 SERVER-IA/
 ├── main.py                                    Entry point (uvicorn)
-├── requirements.txt
-├── .gitignore
-├── .gitattributes                             Config Git LFS
-├── README.md
+├── requirements.txt                           GPU (CUDA 11.8)
+├── requirements-cpu.txt                       CPU-only (OpenVINO opcional)
+├── requirements-dev.txt                       pytest
+├── Dockerfile, docker-compose.yml             Build multi-stage (dashboard + servidor)
+├── .gitignore / .gitattributes / .dockerignore
+├── README.md / ENTREGA.md
+├── dashboard/                                 SPA React (Vite+TS+Tailwind+Recharts)
+│   └── dist/                                  Build servido por FastAPI en "/"
+├── tests/                                     pytest (repositorio, resolution, API)
 ├── scripts/
-│   ├── setup_models.py                        Descarga yolo11m.pt
-│   └── setup_face_embedding.py                Descarga ArcFace
+│   ├── setup_models.py                        Descarga yolo11m.pt (+ export OpenVINO opcional)
+│   ├── setup_face_embedding.py                Descarga ArcFace
+│   ├── seed_demo_data.py                      Visitas sinteticas para demo
+│   ├── backfill_from_csv.py                   Importa CSV/JSONL legado a SQLite
+│   ├── ingest.py                              Ingestor headless (video/webcam/RTSP)
+│   └── benchmark_resolution.py                Cobertura/FPS por resolucion
 ├── models/
 │   ├── base/                                  YOLO (descarga con setup_models.py)
 │   └── classifiers/                           ONNX + Caffe (LFS)
-├── output/                                    Logs, screenshots (gitignored)
+├── output/                                    DB SQLite, logs, screenshots (gitignored)
 └── src/
     ├── __init__.py
     ├── analityc/
     │   ├── config/
     │   │   ├── __init__.py
     │   │   └── config.py                      Rutas + thresholds + ENV vars
+    │   ├── storage/                           Persistencia SQLite del historico
+    │   │   ├── schema.sql / db.py / models.py
+    │   │   ├── repository.py                  VisitRepository (consultas de reportes)
+    │   │   └── writer.py                      Cola + hilo escritor (no bloqueante)
     │   └── core/
     │       ├── __init__.py
     │       ├── person_amazona_inference.py    PersonAmazonas (clase ppal)
     │       ├── hardware_available.py          Deteccion CPU/GPU
+    │       ├── runtime_profile.py             HardwareProfile (ajustes CPU vs GPU)
     │       ├── analytics/
     │       │   ├── config.py                  AnalyticsConfig (thresholds demografia)
+    │       │   ├── resolution.py               ResolutionProfile (umbrales por resolucion)
+    │       │   ├── enhance.py                  CLAHE/denoise + super-resolucion opcional
     │       │   ├── demographics.py            Genero/edad ensemble (YuNet+InsightFace+Caffe)
     │       │   ├── face_reidentifier.py       Embeddings ArcFace + DB persistente
     │       │   ├── people_counter.py          Conteo unico
@@ -196,11 +215,14 @@ SERVER-IA/
     │       │   └── stock_monitor.py           Monitoreo de productos por ROI
     │       └── utils/
     │           ├── overlay.py                 Paneles UI sobre el frame
-    │           └── logger.py                  Logs CSV + JSONL
+    │           └── logger.py                  Logs CSV + JSONL (legado)
     └── app/
         ├── __init__.py
-        ├── app.py                             FastAPI + WebSocket
-        └── server.py                          Wrapper uvicorn en hilo
+        ├── app.py                             FastAPI + WebSocket + static dashboard
+        ├── server.py                          Wrapper uvicorn en hilo
+        ├── live_state.py                      Estado en vivo por camara (SSE)
+        └── api/
+            └── reports.py                     Router /api/v1 (reportes)
 ```
 
 ## Variables de entorno
@@ -218,6 +240,9 @@ Todas las rutas/thresholds clave se pueden sobreescribir sin tocar código:
 | `SERVER_HOST` | `0.0.0.0` | Bind host |
 | `SERVER_PORT` | `9000` | Puerto WebSocket |
 | `CONFIG_RELOAD` | `false` | Releer ENV en cada `get_config()` |
+| `REPORTS_DB_PATH` | `<repo>/output/amazonas.db` | Ruta de la base SQLite del historico de visitas |
+| `REPORT_TIMEZONE` | `America/Caracas` | Zona horaria para `local_date`/`local_hour` (filtros "por dia" del dashboard) |
+| `AMAZONAS_USE_OPENVINO` | `false` | Activa el export OpenVINO en inferencia (ver advertencia de segfault en [Rendimiento en CPU](#rendimiento-en-cpu)) |
 
 ## Modelo de cosméticos (opcional)
 
@@ -231,6 +256,105 @@ Si quieres usarlo, coloca tu modelo entrenado en:
 models/cosmeticos/weights/best.pt
 ```
 o exporta `MODEL_PATH_AMAZONAS=/ruta/a/tu/best.pt`.
+
+## Historico de visitas y dashboard
+
+Cada visita completa (persona que entra y sale del area, o cuyo track
+expira) se persiste en SQLite (`output/amazonas.db`, WAL) desde
+`src/analityc/storage/`. A diferencia del CSV legado
+(`output/visitas.csv`), aqui **si se guardan las visitas sin
+clasificar** (`classified=0`) -- necesario para medir cobertura de
+clasificacion, sobre todo en camaras de baja resolucion.
+
+Un dashboard SPA (React + Vite, en `dashboard/`) consume la API de
+reportes y se sirve automaticamente en `http://localhost:9000/` si
+esta compilado:
+
+```bash
+cd dashboard
+npm install
+npm run build      # genera dashboard/dist/, que FastAPI sirve en "/"
+cd ..
+python main.py
+```
+
+En desarrollo del dashboard (hot-reload): `npm run dev` en `dashboard/`
+(proxea `/api` a `http://localhost:9000` automaticamente, ver
+`dashboard/vite.config.ts`).
+
+### API de reportes (`/api/v1`)
+
+| Endpoint | Descripcion |
+|---|---|
+| `GET /api/v1/reports/summary` | Totales, unicos, % clasificadas, permanencia media, hora pico |
+| `GET /api/v1/reports/timeseries?granularity=hour\|day` | Serie temporal |
+| `GET /api/v1/reports/breakdown?by=gender\|age_range\|camera` | Distribucion por dimension |
+| `GET /api/v1/reports/gender-age-matrix` | Conteos genero x edad |
+| `GET /api/v1/visits` | Visitas paginadas/ordenables |
+| `GET /api/v1/cameras` | Camaras vistas |
+| `GET /api/v1/export/visits.csv` | Export CSV de las visitas filtradas |
+| `GET /api/v1/live/stats` / `GET /api/v1/live/stream` (SSE) | Estado en vivo por camara |
+
+Todos los endpoints de reportes aceptan `date_from`, `date_to` (default:
+hoy, en `REPORT_TIMEZONE`), `camera_id`, `gender` (repetible), `age_range`
+(repetible), `include_unknown`, `min_dwell`.
+
+## Scripts
+
+| Script | Uso |
+|---|---|
+| `scripts/setup_models.py` | Descarga `yolo11m.pt`; `--openvino` exporta ademas a OpenVINO (ver advertencia abajo) |
+| `scripts/seed_demo_data.py --days 30` | Genera visitas sinteticas realistas para demostrar el dashboard sin esperar dias reales |
+| `scripts/backfill_from_csv.py` | Importa `output/visitas.csv` + `output/analytics_log_*.jsonl` legados a SQLite |
+| `scripts/ingest.py --source video.mp4` | Ingestor headless: video/webcam/RTSP -> WebSocket, sin necesitar el cliente PyQt6 |
+| `scripts/benchmark_resolution.py` | Mide cobertura de clasificacion y FPS por resolucion (nativa/480p/360p/240p) |
+
+## Rendimiento en CPU
+
+En un equipo sin GPU (probado en i7-1195G7, 4c/8t) el pipeline con el
+ensemble completo corre a menos de 1 FPS. `HardwareProfile`
+(`src/analityc/core/runtime_profile.py`) activa automaticamente en CPU:
+
+- Descarta el par Caffe age/gender (88MB, el mas debil) si InsightFace
+  esta disponible.
+- `SessionOptions` de onnxruntime con threads acotados a la mitad de
+  los cores logicos (evita sobre-suscripcion con el `ThreadPoolExecutor`
+  de la API bajo carga concurrente).
+- Clasifica cada 3 frames en vez de cada frame (el track vive varios
+  segundos, sigue acumulando suficientes muestras).
+
+**OpenVINO (`scripts/setup_models.py --openvino`): NO se activa por
+defecto.** En pruebas, la combinacion `ultralytics 8.3.228` +
+`openvino 2025.2.0` produjo un **segmentation fault nativo** al correr
+inferencia en Windows, incluso con la misma forma de entrada usada al
+exportar. Un crash del proceso es peor que un pipeline mas lento, asi
+que usarlo requiere ademas `AMAZONAS_USE_OPENVINO=true` explicito, tras
+validar que no crashea en tu maquina especifica.
+
+## Docker
+
+```bash
+git lfs pull                 # los pesos ONNX/Caffe deben estar presentes ANTES del build
+docker compose up --build
+```
+
+Sirve el dashboard + API en `http://localhost:9000/`. Multi-stage:
+compila el dashboard (Node) y corre el servidor en Python 3.12-slim con
+`requirements-cpu.txt`. *No verificado end-to-end en esta entrega* por
+no tener Docker Desktop corriendo en la maquina de desarrollo -- revisar
+antes de depender de el para la demo.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v
+```
+
+29 tests: consultas de `VisitRepository` (rango de fechas, timezone,
+filtros, agregaciones), aritmetica de `ResolutionProfile`, y contrato
+HTTP de la API (`TestClient`), todos contra una base SQLite aislada de
+la real (`tests/conftest.py`).
 
 ## Integración con windows_managers_view
 
