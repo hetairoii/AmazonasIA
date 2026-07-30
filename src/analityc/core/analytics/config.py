@@ -132,7 +132,14 @@ class AnalyticsConfig:
     # piso hacia abajo con ResolutionProfile.effective_min() segun la
     # resolucion del frame, sin bajar de DEMO_MIN_BLUR_VAR_FLOOR.
     DEMO_MIN_BLUR_VAR: float = 25.0            # [PERMISIVO: 3.0]
-    DEMO_MIN_BLUR_VAR_FLOOR: float = 8.0
+    # Piso bajado de 8.0 a 5.0 tras medir en video CCTV real (personas
+    # caminando, 720p): blur_var de 6-10 era la NORMA, no la excepcion,
+    # y ese rango por si solo explicaba mas rechazos que todos los demas
+    # filtros de calidad juntos. El voting multi-muestra del
+    # _TrackAccumulator absorbe el ruido de samples individuales algo
+    # borrosas; el piso solo debe cortar el desenfoque verdaderamente
+    # inutilizable, no el desenfoque de movimiento tipico de CCTV.
+    DEMO_MIN_BLUR_VAR_FLOOR: float = 5.0
     # Relacion alto/ancho valida para un rostro frontal.
     DEMO_FACE_ASPECT_MIN: float = 0.85         # [PERMISIVO: 0.45]
     DEMO_FACE_ASPECT_MAX: float = 1.45         # [PERMISIVO: 2.20]

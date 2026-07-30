@@ -82,16 +82,22 @@ class HardwareProfile:
 
     @classmethod
     def classify_every_n_frames(cls) -> int:
-        """Frecuencia de intento de clasificacion por track. En CPU se
-        clasifica cada 3 frames en vez de cada frame -- el
-        _TrackAccumulator sigue acumulando samples igual de bien porque
-        el track vive muchos frames (varios segundos), solo se reparte
-        el costo de inferencia entre menos llamadas por segundo. El
-        costo dominante en CPU es la deteccion+clasificacion de cara
-        (YuNet + ensemble), no el tracking de personas, asi que esto es
-        la palanca de mayor impacto una vez agotadas las reducciones de
-        TTA/ensemble."""
-        return 3 if cls.is_cpu_only() else 1
+        """Frecuencia de intento de clasificacion por track (chequeada
+        sobre self.frame_counter GLOBAL, no por track -- ver
+        person_amazona_inference.py linea ~1765). Se probo saltar frames
+        en CPU (valor 3) para subir el FPS bruto, pero eso resulto
+        CONTRAPRODUCENTE para la cobertura de clasificacion: en CPU el
+        servidor ya procesa muy pocos frames por segundo (~0.75 fps) --
+        la mayoria de los frames de entrada se descartan en la cola del
+        cliente antes de llegar aqui. Un track que solo sobrevive un
+        puñado de frames PROCESADOS puede terminar sin ningun intento de
+        clasificacion si el modulo nunca cae en un frame_counter valido.
+        Reportado en la practica: con salto=3, de 50 personas detectadas
+        en el video de muestra solo 11 se lograron clasificar (22%).
+        Clasificar cada frame procesado (salto=1) aprovecha cada
+        oportunidad de muestreo, que en CPU es mas escasa que el costo
+        de CPU por intento."""
+        return 1
 
     @classmethod
     def apply_analytics_overrides(cls) -> None:
