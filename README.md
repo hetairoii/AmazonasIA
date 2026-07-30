@@ -173,7 +173,7 @@ SERVER-IA/
 ├── requirements-dev.txt                       pytest
 ├── Dockerfile, docker-compose.yml             Build multi-stage (dashboard + servidor)
 ├── .gitignore / .gitattributes / .dockerignore
-├── README.md / ENTREGA.md
+├── README.md
 ├── dashboard/                                 SPA React (Vite+TS+Tailwind+Recharts)
 │   └── dist/                                  Build servido por FastAPI en "/"
 ├── tests/                                     pytest (repositorio, resolution, API)
@@ -343,10 +343,17 @@ compila el dashboard (Node) y corre el servidor en Python 3.12-slim con
 `requirements-cpu.txt`. **Verificado end-to-end**: build limpio, arranque
 estable (`RestartCount=0`), dashboard y API responden con datos reales
 sembrados dentro del contenedor (`docker exec <container> python
-scripts/seed_demo_data.py --days 30`). Detalle de dos problemas reales
-encontrados y corregidos durante la verificacion (wheel CUDA innecesario
-en Linux, crash-loop de SQLite WAL sobre bind mount) en
-[ENTREGA.md](ENTREGA.md).
+scripts/seed_demo_data.py --days 30`).
+
+Dos problemas reales se encontraron y corrigieron durante la
+verificacion: (1) `requirements-cpu.txt` fija `torch==2.7.1` sin sufijo,
+que en Linux resuelve al build CUDA de PyPI por default (arrastra ~2GB de
+wheels `nvidia_*` sin usarlos) -- se fuerza el build CPU con
+`--extra-index-url https://download.pytorch.org/whl/cpu` en el
+`Dockerfile`; (2) el contenedor entraba en crash-loop intermitente por
+SQLite en modo WAL sobre el bind mount de Docker Desktop en Windows -- la
+base ahora vive en un volumen nombrado (`db-data:/app/data`, ver
+`docker-compose.yml`).
 
 ## Tests
 
